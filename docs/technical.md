@@ -89,9 +89,26 @@ it makes a stray file harmless instead of something the user must hunt down.
 2. binaries/dosbox/ next to the executable
 3. dosbox-bin/ or resources/dosbox-bin/ next to the executable
 4. binaries/dosbox-staging-* next to the executable (dev layout)
-5. dosbox-staging on PATH
+5. Known install folders that are not on PATH (Windows: %LOCALAPPDATA%\DOSBox,
+   the installer's default)
+6. dosbox-staging on PATH — on Windows also dosbox, the name every Windows
+   distribution actually ships (installer, portable ZIP and Scoop)
 ```
-A package-manager install lands on step 5, so end users configure nothing.
+A package-manager install lands on the PATH step, so end users configure
+nothing.
+
+### Windows specifics
+- **Binary name.** Only macOS/Linux call the emulator `dosbox-staging`; the
+  Windows executable is `dosbox.exe`. The resolver probes both names
+  everywhere, so nothing has to be renamed.
+- **Foreground.** Games are launched from the browser while `doscapsule serve`
+  runs in the background, and Windows refuses foreground access to processes
+  that were not started by the foreground one — DOSBox's own
+  `SetForegroundWindow` is ignored and the window stays in the taskbar as if
+  minimised. After spawning the emulator the launcher polls for its window for
+  a few seconds and forces it to the front with the AttachThreadInput
+  technique Windows itself uses for Alt+Tab
+  (`internal/app/foreground_windows.go`, a no-op elsewhere).
 
 ### MIDI
 macOS CoreMIDI has no built-in synthesiser, so the defaults set

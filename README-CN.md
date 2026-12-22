@@ -32,6 +32,10 @@ scoop install doscapsule
 （macOS `brew install dosbox-staging`；Windows `scoop install dosbox-staging`；
 或从 <https://dosbox-staging.github.io/> 下载）。
 
+> Windows 提示：DOSBox Staging 在 Windows 上的可执行文件叫 `dosbox.exe`
+> （只有 macOS/Linux 叫 `dosbox-staging`）。DOS Capsule 会自动探测这两个名字、
+> 安装器默认目录和 PATH，无需手动改名。
+
 之后升级：
 
 ```bash

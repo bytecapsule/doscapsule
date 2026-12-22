@@ -33,6 +33,10 @@ scoop install doscapsule
 `dosbox-staging` yourself (`brew install dosbox-staging`,
 `scoop install dosbox-staging`, or <https://dosbox-staging.github.io/>).
 
+> Windows note: DOSBox Staging ships its executable as `dosbox.exe` on Windows
+> (only macOS/Linux call it `dosbox-staging`). DOS Capsule probes both names,
+> the installer's default folder and PATH, so nothing needs to be renamed.
+
 To upgrade later:
 
 ```bash

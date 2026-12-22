@@ -28,11 +28,16 @@ var ErrAlreadyRunning = errors.New("game is already running")
 
 func NewLauncher() *Launcher { return &Launcher{running: map[string]*exec.Cmd{}} }
 
-func dosboxBinaryName() string {
+// dosboxBinaryNames lists the file names the DOSBox Staging emulator is
+// shipped as, most specific first. macOS and Linux packages install it as
+// dosbox-staging, but every Windows distribution channel (installer, portable
+// ZIP, Scoop) names the executable dosbox.exe — the dosbox-staging name does
+// not exist there, so both have to be probed.
+func dosboxBinaryNames() []string {
 	if runtime.GOOS == "windows" {
-		return "dosbox-staging.exe"
+		return []string{"dosbox-staging.exe", "dosbox.exe"}
 	}
-	return "dosbox-staging"
+	return []string{"dosbox-staging"}
 }
 
 func resolveDosbox() string {
@@ -41,52 +46,89 @@ func resolveDosbox() string {
 			return p
 		}
 	}
-	exe, err := os.Executable()
-	if err == nil {
-		base := filepath.Dir(exe)
-		// Portable bundle: binaries/dosbox/ holds the emulator AND everything it
-		// reads at runtime (dosbox-staging.conf as the portable marker,
-		// soundfonts, shaders, keyboard layouts, code pages, mapping tables).
-		// Copying the folder to another machine therefore needs no setup.
-		if p := dosboxInDir(filepath.Join(base, "binaries", "dosbox")); p != "" {
+	if exe, err := os.Executable(); err == nil {
+		if p := resolveDosboxInDir(filepath.Dir(exe)); p != "" {
 			return p
 		}
-		for _, sub := range []string{"dosbox-bin", filepath.Join("resources", "dosbox-bin")} {
-			c := filepath.Join(base, sub, dosboxBinaryName())
+	}
+	// Known install folders that are not on PATH (the Windows installer's
+	// per-user folder; see knownDosboxDirs).
+	for _, dir := range knownDosboxDirs() {
+		for _, name := range dosboxBinaryNames() {
+			if c := filepath.Join(dir, name); fileExists(c) {
+				return c
+			}
+		}
+	}
+	// Also try the working directory (go run / dev checkout).
+	if wd, err := os.Getwd(); err == nil {
+		if p := resolveDosboxInDir(wd); p != "" {
+			return p
+		}
+	}
+	for _, name := range dosboxBinaryNames() {
+		if bin, err := exec.LookPath(name); err == nil && bin != "" {
+			return bin
+		}
+	}
+	return dosboxBinaryNames()[0]
+}
+
+// knownDosboxDirs lists well-known emulator install folders that are not on
+// PATH. The Windows installer defaults to a per-user folder and does not add
+// it to PATH; brew and scoop put the emulator on PATH themselves.
+func knownDosboxDirs() []string {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		return []string{filepath.Join(local, "DOSBox")}
+	}
+	return nil
+}
+
+// resolveDosboxInDir searches the well-known locations around base (either
+// the executable's or the working directory).
+func resolveDosboxInDir(base string) string {
+	// Portable bundle: binaries/dosbox/ holds the emulator AND everything it
+	// reads at runtime (dosbox-staging.conf as the portable marker,
+	// soundfonts, shaders, keyboard layouts, code pages, mapping tables).
+	// Copying the folder to another machine therefore needs no setup.
+	if p := dosboxInDir(filepath.Join(base, "binaries", "dosbox")); p != "" {
+		return p
+	}
+	for _, sub := range []string{"dosbox-bin", filepath.Join("resources", "dosbox-bin")} {
+		for _, name := range dosboxBinaryNames() {
+			c := filepath.Join(base, sub, name)
 			if fileExists(c) {
 				return c
 			}
 		}
-		// Dev layout: binaries/dosbox-staging-<target-triple>
-		bin, _ := os.ReadDir(filepath.Join(base, "binaries"))
-		var cands []string
-		for _, e := range bin {
-			if strings.HasPrefix(e.Name(), "dosbox-staging") {
-				cands = append(cands, filepath.Join(base, "binaries", e.Name()))
-			}
-		}
-		sort.Strings(cands)
-		if len(cands) > 0 {
-			return cands[0]
-		}
 	}
-	// Also try the working directory (go run / dev checkout).
-	wd, _ := os.Getwd()
-	for _, sub := range []string{filepath.Join("binaries", dosboxBinaryName()), filepath.Join("dosbox-bin", dosboxBinaryName())} {
-		c := filepath.Join(wd, sub)
-		if fileExists(c) {
-			return c
+	// Dev layout: binaries/dosbox-staging-<target-triple>
+	bin, err := os.ReadDir(filepath.Join(base, "binaries"))
+	if err != nil {
+		return ""
+	}
+	var cands []string
+	for _, e := range bin {
+		// A directory here (e.g. an extracted release zip) is not runnable.
+		if e.IsDir() || !strings.HasPrefix(e.Name(), "dosbox-staging") {
+			continue
 		}
+		cands = append(cands, filepath.Join(base, "binaries", e.Name()))
 	}
-	if bin, _ := exec.LookPath("dosbox-staging"); bin != "" {
-		return bin
+	sort.Strings(cands)
+	if len(cands) > 0 {
+		return cands[0]
 	}
-	return dosboxBinaryName()
+	return ""
 }
 
 // dosboxInDir finds the emulator binary inside a portable bundle directory.
-// The '.conf' file that switches DOSBox to its portable layout shares the
-// prefix, so it has to be excluded explicitly.
+// It accepts both file names DOSBox Staging ships as (see dosboxBinaryNames)
+// and skips everything else — including the '.conf' files that switch DOSBox
+// to its portable layout.
 func dosboxInDir(dir string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -94,10 +136,7 @@ func dosboxInDir(dir string) string {
 	}
 	var cands []string
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasPrefix(e.Name(), "dosbox-staging") {
-			continue
-		}
-		if strings.HasSuffix(e.Name(), ".conf") {
+		if e.IsDir() || !isDosboxBinaryName(e.Name()) {
 			continue
 		}
 		cands = append(cands, filepath.Join(dir, e.Name()))
@@ -107,6 +146,22 @@ func dosboxInDir(dir string) string {
 		return cands[0]
 	}
 	return ""
+}
+
+// isDosboxBinaryName matches the emulator's executable names (any letter
+// case), so both the '.exe' builds and bare Unix binaries are found while
+// config files, the debugger build and unrelated files are not.
+func isDosboxBinaryName(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case "", ".exe":
+	default:
+		return false
+	}
+	switch strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name))) {
+	case "dosbox-staging", "dosbox":
+		return true
+	}
+	return false
 }
 
 func sanitizeID(id string) string {
@@ -260,7 +315,7 @@ func (l *Launcher) Start(root, id string) (*Process, error) {
 	if dir, err := stateDir(); err == nil {
 		if f, err := os.OpenFile(filepath.Join(dir, "dosbox.log"),
 			os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
-			fmt.Fprintf(f, "\n=== launch %s (%s) ===\n", id, confArg)
+			fmt.Fprintf(f, "\n=== launch %s (%s) [%s] ===\n", id, confArg, dosbox)
 			cmd.Stdout = f
 			cmd.Stderr = f
 		}
@@ -278,6 +333,11 @@ func (l *Launcher) Start(root, id string) (*Process, error) {
 	l.mu.Lock()
 	l.running[id] = cmd
 	l.mu.Unlock()
+	// Windows: doscapsule is usually a background process (the browser has the
+	// foreground), so Windows refuses DOSBox's own SetForegroundWindow and the
+	// game window stays in the taskbar as if minimised. Nudge it to the front
+	// once its window exists; a no-op on other platforms.
+	go raiseGameWindow(cmd)
 	return p, nil
 }
 
