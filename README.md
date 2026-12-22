@@ -22,6 +22,12 @@ brew trust bytecapsule/packages
 brew install doscapsule
 ```
 
+> **Why the second command?** Homebrew refuses to load formulas from a tap it
+> has not trusted yet. If you skip `brew trust bytecapsule/packages`, the
+> install fails with
+> `Error: Refusing to load formula bytecapsule/packages/doscapsule from untrusted tap bytecapsule/packages`.
+> Trusting is a one-time confirmation for this tap; run it and install again.
+
 **Windows 10/11 (Scoop)**
 ```powershell
 scoop bucket add bytecapsule https://github.com/bytecapsule/homebrew-packages
